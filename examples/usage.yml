@@ -1,0 +1,39 @@
+name: AI Code Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  code-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Option 1: Local / private — using Ollama on a self-hosted runner
+      - name: AI Code Review (Local/Private)
+        uses: your-username/ai-code-reviewer-action@v1
+        with:
+          llm_provider: ollama
+          ollama_url: http://localhost:11434
+          model: llama3.2
+          max_files: 10
+          focus_areas: bugs,security,performance
+          min_severity: medium
+
+      # Option 2: Cloud — fastest & highest quality via Claude
+      # Uncomment and remove Option 1 to use Claude instead.
+      #
+      # - name: AI Code Review (Claude)
+      #   uses: your-username/ai-code-reviewer-action@v1
+      #   with:
+      #     llm_provider: claude
+      #     anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+      #     model: claude-3-5-haiku-20241022
+      #     max_files: 15
+      #     focus_areas: bugs,security
+      #     min_severity: medium

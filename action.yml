@@ -1,0 +1,79 @@
+name: 'AI Code Reviewer'
+description: 'Automatically reviews PRs using Claude or a local Ollama LLM'
+author: 'Your Name'
+
+branding:
+  icon: 'eye'
+  color: 'purple'
+
+inputs:
+  llm_provider:
+    description: 'LLM provider to use: claude or ollama'
+    required: false
+    default: 'ollama'
+  anthropic_api_key:
+    description: 'Anthropic API key (required if llm_provider=claude)'
+    required: false
+    default: ''
+  ollama_url:
+    description: 'Ollama API URL'
+    required: false
+    default: 'http://localhost:11434'
+  model:
+    description: 'Model name (e.g. llama3.2, claude-3-5-haiku-20241022)'
+    required: false
+    default: 'llama3.2'
+  max_files:
+    description: 'Maximum number of files to review (controls costs)'
+    required: false
+    default: '10'
+  focus_areas:
+    description: 'Comma-separated focus areas: bugs,security,performance,style'
+    required: false
+    default: 'bugs,security,performance'
+  post_comments:
+    description: 'Whether to post review comments on the PR'
+    required: false
+    default: 'true'
+  min_severity:
+    description: 'Minimum severity to comment on: low, medium, high, critical'
+    required: false
+    default: 'medium'
+
+outputs:
+  review_summary:
+    description: 'Summary of the review findings'
+    value: ${{ steps.review.outputs.review_summary }}
+  issues_found:
+    description: 'Number of issues found'
+    value: ${{ steps.review.outputs.issues_found }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install dependencies
+      shell: bash
+      run: pip install requests anthropic PyYAML
+
+    - name: Run AI Code Review
+      id: review
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}
+        LLM_PROVIDER: ${{ inputs.llm_provider }}
+        OLLAMA_URL: ${{ inputs.ollama_url }}
+        MODEL: ${{ inputs.model }}
+        MAX_FILES: ${{ inputs.max_files }}
+        FOCUS_AREAS: ${{ inputs.focus_areas }}
+        POST_COMMENTS: ${{ inputs.post_comments }}
+        MIN_SEVERITY: ${{ inputs.min_severity }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: python ${{ github.action_path }}/scripts/review.py

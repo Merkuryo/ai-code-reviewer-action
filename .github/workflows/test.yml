@@ -1,0 +1,138 @@
+name: Test Action
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install flake8 requests anthropic PyYAML
+
+      - name: Lint scripts
+        run: flake8 scripts/ --max-line-length=120 --ignore=E501,W503
+
+      - name: Validate action.yml
+        run: python -c "import yaml; yaml.safe_load(open('action.yml')); print('action.yml is valid YAML')"
+
+  test-filtering:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install requests anthropic PyYAML
+
+      - name: Test file filtering logic
+        run: |
+          python - <<'EOF'
+          import sys
+          sys.path.insert(0, 'scripts')
+
+          # Patch env so review.py constants initialise without real env vars
+          import os
+          os.environ.setdefault("GITHUB_TOKEN", "x")
+          os.environ.setdefault("GITHUB_REPOSITORY", "owner/repo")
+          os.environ.setdefault("PR_NUMBER", "1")
+
+          from review import should_skip_file
+
+          # Files that MUST be skipped
+          skip_cases = [
+              "package-lock.json",
+              "yarn.lock",
+              "dist/bundle.js",
+              "build/output.js",
+              "vendor/lib.go",
+              "node_modules/lodash/index.js",
+              "logo.png",
+              "fonts/icon.woff2",
+              "migrations/001_init.sql",
+              "snapshot.snap",
+          ]
+
+          # Files that MUST be reviewed
+          keep_cases = [
+              "src/app.py",
+              "main.go",
+              "lib/utils.ts",
+              "Dockerfile",
+              "infra/main.tf",
+              "deploy/values.yaml",
+              "api/handler.java",
+          ]
+
+          failed = False
+          for f in skip_cases:
+              if not should_skip_file(f):
+                  print(f"FAIL: expected skip for {f!r}")
+                  failed = True
+              else:
+                  print(f"OK skip: {f}")
+
+          for f in keep_cases:
+              if should_skip_file(f):
+                  print(f"FAIL: expected keep for {f!r}")
+                  failed = True
+              else:
+                  print(f"OK keep: {f}")
+
+          if failed:
+              sys.exit(1)
+          print("\nAll file-filter tests passed ✅")
+          EOF
+
+  test-response-parsing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install requests anthropic
+
+      - name: Test LLM response parsing
+        run: |
+          python - <<'EOF'
+          import sys, os
+          sys.path.insert(0, 'scripts')
+          os.environ.setdefault("GITHUB_TOKEN", "x")
+          os.environ.setdefault("GITHUB_REPOSITORY", "owner/repo")
+          os.environ.setdefault("PR_NUMBER", "1")
+
+          from review import parse_llm_response
+
+          # Plain JSON
+          r1 = parse_llm_response('{"issues": [], "summary": "OK"}')
+          assert r1["issues"] == [], f"Expected [], got {r1['issues']}"
+
+          # JSON wrapped in markdown fences
+          r2 = parse_llm_response('```json\n{"issues": [], "summary": "OK"}\n```')
+          assert r2["issues"] == [], f"Expected [], got {r2['issues']}"
+
+          # JSON embedded in prose
+          r3 = parse_llm_response('Here is the review:\n{"issues": [], "summary": "All good"}')
+          assert r3["issues"] == [], f"Expected [], got {r3['issues']}"
+
+          # Malformed — should return safe default
+          r4 = parse_llm_response("this is not json at all")
+          assert r4["issues"] == [], f"Expected [], got {r4['issues']}"
+
+          print("All response-parsing tests passed ✅")
+          EOF
